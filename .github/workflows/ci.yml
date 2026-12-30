@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_DIR: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: joelizz/qa-lab-app
+          path: app
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: 2.4.0
+      - run: npm ci
+      - run: npm ci
+        working-directory: app
+      - run: npm run typecheck
+      # Only smoke and a short load: a shared runner is too noisy to judge stress, spike or soak.
+      - run: npm run test:ci
+        env:
+          LOAD_DURATION: 20s
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: k6-summaries
+          path: |
+            reports/*.json
+            reports/*.txt
+          if-no-files-found: ignore
