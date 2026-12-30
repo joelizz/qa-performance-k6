@@ -42,33 +42,35 @@ Smoke com o limite de latência impossível (`P95_MS=1`):
   PASS  http_req_duration{name:list_products}  p(95)<1
   FAIL  http_req_duration{name:login}  p(95)<1
 level=error msg="thresholds on metrics 'http_req_duration, ...' have been crossed"
-k6 exit code: 99
+código de saída: 99
 ```
 
-`list_products` passou de verdade: não toca o banco e responde em menos de 1 ms. Pelo `npm run test:smoke`, o `start-server-and-test` devolve 1 em vez de 99; a execução reprova do mesmo jeito. Para repetir (PowerShell): `$env:P95_MS='1'; npm run test:smoke`.
+`list_products` passou de verdade: não toca o banco e responde em menos de 1 ms. O `npm run test:smoke` devolve o mesmo 99. Para repetir (PowerShell): `$env:P95_MS='1'; npm run test:smoke`.
 
 ## O que uma execução mostrou (30/12/2026, Windows 11, k6 2.4.0)
 
 | Cenário | Duração | Requisições | p95 | Erros | Thresholds |
 |---|---|---|---|---|---|
-| smoke | 7 s | 18 | 79 ms | 0 % | passaram |
-| carga | 63 s | 1.275 | 51 ms | 0 % | passaram |
-| estresse | 102 s | 16.245 | 5.103 ms (geral) | 0 % | passaram os exigidos; 908 visitas descartadas |
-| pico | 51 s | 3.345 | 56 ms | 0 % | passaram |
-| resistência | 92 s | 2.255 | 50 ms | 0 % | passaram |
+| smoke | 7 s | 18 | 86 ms | 0 % | passaram |
+| carga | 63 s | 1.270 | 54 ms | 0 % | passaram |
+| estresse | 104 s | 12.851 | 7.274 ms (geral) | 0 % | passaram os exigidos; 1.600 visitas descartadas |
+| pico | 51 s | 3.093 | 603 ms | 0 % | passaram (pico 660 ms, recuperação 59 ms) |
+| resistência | 92 s | 2.255 | 55 ms | 0 % | passaram (começo 57 ms, fim 53 ms) |
 
 Estresse, por degrau (p95 de requisição / p95 até confirmar o pedido):
 
 | Visitas/s | p95 | Confirmação |
 |---|---|---|
-| 20 | 48 ms | 2,1 s |
-| 40 | 427 ms | 2,9 s |
-| 60 | 2,9 s | 6,1 s |
-| 80 | 5,5 s | 9,2 s |
+| 20 | 83 ms | 2,2 s |
+| 40 | 2,3 s | 5,3 s |
+| 60 | 7,0 s | 12,2 s |
+| 80 | 7,5 s | 12,2 s |
 
-A degradação começa em 40 e o sistema não sustenta 60. Ele fica lento, mas não devolve erro. `login` e `list_products` continuam em milissegundos enquanto `create_order` e `get_order` vão a segundos: o gargalo está no caminho do banco. Não medi CPU nem memória para dizer se é o dynalite ou o acesso da API a ele.
+O sistema atende 20 visitas/s e não sustenta 40 com folga: em outra execução do mesmo dia o degrau de 40 ficou em 427 ms, ou seja, o ponto de quebra está por ali e varia. Ele fica lento, mas não devolve erro. `login` e `list_products` continuam em milissegundos enquanto `create_order` e `get_order` vão a segundos: o gargalo está no caminho do banco. Não medi CPU nem memória do processo para dizer se é o dynalite ou o acesso da API a ele.
 
-Um pico de 60 visitas/s (`SPIKE_PEAK_RATE=60`) reprovou numa execução anterior: p95 de `create_order` em 2,3 s e 129 visitas descartadas. A fase de recuperação passou (p95 de 49 ms).
+Um pico de 60 visitas/s (`SPIKE_PEAK_RATE=60`) reprovou: p95 de `create_order` em 2,3 s e 129 visitas descartadas, com a recuperação ainda dentro do limite (49 ms).
+
+**A máquina muda o resultado.** Uma rodada feita com a CPU em 100 % (outros programas) reprovou os cinco, até o smoke (p95 de 555 ms). Com a CPU livre, o mesmo código passou. Antes de acusar o sistema, confira quem mais está usando a máquina.
 
 ## Por que cada ferramenta
 
@@ -76,8 +78,7 @@ Um pico de 60 visitas/s (`SPIKE_PEAK_RATE=60`) reprovou numa execução anterior
 |---|---|
 | k6 | Pedido nas vagas. Teste como código, executores dos dois modelos, thresholds que viram código de saída. |
 | TypeScript | O k6 2 roda `.ts` direto; `tsc --noEmit` com `@types/k6` pega erro de opção e de tipo antes de rodar. |
-| `start-server-and-test` | Sobe a API, espera `/health`, roda e derruba, também quando o teste falha. |
-| `npm-run-all2` | `run-s --continue-on-error`: um cenário reprovado não esconde os seguintes. |
+| Node puro (`scripts/run.mjs`) | Sobe banco e API, roda os cenários e derruba, sem dependência extra. |
 
 ## Por que cada padrão
 
@@ -93,14 +94,18 @@ Um pico de 60 visitas/s (`SPIKE_PEAK_RATE=60`) reprovou numa execução anterior
 - **Limites "de observação"** (`tests/stress.ts`): `p(95)<600000` nunca reprova; existe para o degrau aparecer no resumo. Só o primeiro degrau é exigido, porque o estresse existe para passar do limite.
 - **`envNumber`** (`lib/config.ts`): variável digitada errada interrompe o teste, em vez de virar um limite que nunca reprova.
 - **`handleSummary`** (`lib/summary.ts`): grava texto e JSON em `reports/`. Escrito à mão para não importar biblioteca de URL externa.
-- **Log da API em arquivo** (`scripts/start-app.mjs`): a API registra cada requisição; no terminal, o próprio log atrapalharia a medição.
+- **Runner próprio** (`scripts/run.mjs`): os outros repositórios usam `start-server-and-test`. Aqui, no Windows, derrubar a árvore `npm` → shell → `concurrently` falhava de forma intermitente e uma execução aprovada saía com erro. Com os dois servidores como filhos `node` diretos, `kill()` basta e o 99 do k6 chega ao npm. O preço é depender dos caminhos `api/src/server.ts` e `dynalite/cli.js` do app.
+  - `waitFor`: espera a porta responder, com limite de 60 s.
+  - A checagem de porta ocupada impede testar sem querer uma API que já estava de pé.
+  - Um cenário reprovado não esconde os seguintes; o código de saída é o da primeira falha.
+  - A saída da API vai para `reports/app.log`, para o log não atrapalhar a medição.
 
 ## Limites honestos destes números
 
 - Gerador de carga, API e banco disputam a mesma CPU.
 - O banco é o dynalite em memória, não o DynamoDB: sem limite de vazão, sem *throttling*, sem latência de rede e com desempenho próprio. Cada operação nele levou cerca de 25 ms mesmo sem carga.
 - Os cinco cenários rodam no mesmo banco, que só cresce; a ordem pode influenciar.
-- Uma execução não é amostra: os valores variam entre rodadas.
+- Uma execução não é amostra: os valores variam entre rodadas, e muito com a máquina ocupada.
 - Servem para comparar antes e depois na mesma máquina, não para prometer capacidade.
 
 ## O que eu olharia no servidor
