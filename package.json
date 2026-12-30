@@ -9,16 +9,14 @@
   },
   "scripts": {
     "setup": "npm install && node scripts/setup.mjs",
-    "app": "node scripts/start-app.mjs",
-    "test": "start-server-and-test app http-get://localhost:3333/health k6:all",
-    "test:smoke": "start-server-and-test app http-get://localhost:3333/health k6:smoke",
-    "test:load": "start-server-and-test app http-get://localhost:3333/health k6:load",
-    "test:stress": "start-server-and-test app http-get://localhost:3333/health k6:stress",
-    "test:spike": "start-server-and-test app http-get://localhost:3333/health k6:spike",
-    "test:soak": "start-server-and-test app http-get://localhost:3333/health k6:soak",
-    "test:ci": "start-server-and-test app http-get://localhost:3333/health k6:ci",
-    "k6:all": "run-s --continue-on-error k6:smoke k6:load k6:stress k6:spike k6:soak",
-    "k6:ci": "run-s --continue-on-error k6:smoke k6:load",
+    "app": "node scripts/run.mjs",
+    "test": "node scripts/run.mjs smoke load stress spike soak",
+    "test:smoke": "node scripts/run.mjs smoke",
+    "test:load": "node scripts/run.mjs load",
+    "test:stress": "node scripts/run.mjs stress",
+    "test:spike": "node scripts/run.mjs spike",
+    "test:soak": "node scripts/run.mjs soak",
+    "test:ci": "node scripts/run.mjs smoke load",
     "k6:smoke": "k6 run tests/smoke.ts",
     "k6:load": "k6 run tests/load.ts",
     "k6:stress": "k6 run tests/stress.ts",
@@ -28,8 +26,6 @@
   },
   "devDependencies": {
     "@types/k6": "^2.4.1",
-    "start-server-and-test": "^3.0.13",
-    "npm-run-all2": "^9.1.0",
     "typescript": "^7.1.2"
   }
 }
